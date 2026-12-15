@@ -92,6 +92,7 @@ palette = [
     # APRS Messages
     ('aprs_outbound', 'yellow', 'black'),
     ('aprs_inbound', 'light cyan', 'black'),
+    ('aprs_group', 'light magenta', 'black'),
     ('aprs_ack', 'light green', 'black'),
     ('aprs_error', 'light red', 'black'),
 
@@ -1946,7 +1947,7 @@ class UnprotoDialog(urwidx.FormDialog):
 #   opted for allowing a simple shift up key to retrieve last message for manual resend.
 class AprsScreen(urwid.WidgetWrap):
     """
-    A dedicated screen for APRS direct messages. Messages are sent as unproto
+    A dedicated screen for APRS direct and group messages. Messages are sent as unproto
     UI frames addressed to configured APRS destination with the
     payload formatted per the APRS messaging spec.  Incoming APRS messages
     visible in the monitor queue are displayed here as well.
@@ -1960,6 +1961,7 @@ class AprsScreen(urwid.WidgetWrap):
         self._last_sent = ''
         self._seen_msg_ids = set()
         self._seen_acks = set()
+        self._seen_group_msgs = set()
         self._menubar = FixedMenuBar(self.MenuCommand)
         self._set_info()
         urwid.connect_signal(self._menubar.menu, 'select', self._handle_menu_command)
@@ -2019,16 +2021,56 @@ class AprsScreen(urwid.WidgetWrap):
 
         return (to_call, body, msg_num, ack_call)
 
+    @staticmethod
+    def _is_group_call(call):
+        """
+        True if the addressee is a general one (CQ, QST, or a bulletin such
+        as BLN1 or BLNA) rather than an individual station.
+        """
+        call = call.upper()
+        return call in ('CQ', 'QST') or call.startswith('BLN')
+
+    def _add_inbound(self, attr, call_from, to_call, msg_num, body):
+        ts = datetime.datetime.now().strftime('[%H:%M:%S]')
+        num = ' [{}]'.format(msg_num) if msg_num else ''
+        self.add_line((attr, '{} From {} To {}{}: {}'.format(
+            ts, call_from, to_call, num, body)))
+
+    def _receive_group_message(self, call_from, to_call, msg_num, body):
+        """
+        Display a message addressed to a group. These are never ACKed. They
+        are often unnumbered, rebroadcast, and relayed by several stations,
+        so repeats are recognized by their content.
+        """
+        # add_line() discards lines until the window has first been shown, so
+        # don't remember a message that the user will not have seen.
+        if not self._list.size:
+            return
+        key = (call_from.upper(), to_call.upper(), body)
+        if key in self._seen_group_msgs:
+            return
+        if len(self._seen_group_msgs) > 200:
+            self._seen_group_msgs.clear()
+        self._seen_group_msgs.add(key)
+        self._add_inbound('aprs_group', call_from, to_call, msg_num, body)
+
     def receive_unproto_text(self, call_from, text):
         """
         Called by MonitorPanel for every decoded unproto text frame so that
-        this screen can pick out APRS messages addressed to us.
+        this screen can pick out APRS messages addressed to us or to a group.
         """
         my_call = config.get('AprsMessages', 'source') or config.get('Setup', 'callsign') or ''
         parsed = self._parse_aprs_message(text.strip('\x00'), call_from)
         if parsed is None:
             return
         to_call, body, msg_num, call_from = parsed
+        if not call_from:
+            return
+        if self._is_group_call(to_call):
+            # Our own messages are displayed when sent; ignore relayed copies
+            if call_from.upper() != my_call.upper():
+                self._receive_group_message(call_from, to_call, msg_num, body)
+            return
         # Deduplicate received ACK frames (body "ackNNN", no msg_num)
         if not msg_num and body.startswith('ack'):
             ack_key = (call_from.upper(), body[3:])
@@ -2042,10 +2084,8 @@ class AprsScreen(urwid.WidgetWrap):
             msg_id = (call_from.upper(), msg_num) if msg_num else None
             is_duplicate = msg_id is not None and msg_id in self._seen_msg_ids
             if not is_duplicate:
-                ts = datetime.datetime.now().strftime('[%H:%M:%S]')
-                self.add_line(
-                    ('aprs_inbound',
-                     '{} From {} [{}]: {}'.format(ts, call_from, msg_num, body)))
+                self._add_inbound(
+                    'aprs_inbound', call_from, to_call, msg_num, body)
                 if msg_id is not None:
                     if len(self._seen_msg_ids) > 200:
                         self._seen_msg_ids.clear()

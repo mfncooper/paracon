@@ -215,12 +215,21 @@ From, Dest, and To callsigns, and any Via path.
 
 Type your message in the entry field and press Return or Enter to send it.
 Each message is assigned a sequential message number. Sent messages are shown
-in yellow; received messages are shown in cyan.
+in yellow; received messages addressed to you are shown in cyan, and received
+group messages are shown in magenta.
 
 If you need to resend or edit a previous message, press Shift-Up when the
 entry field is empty to recall the last sent message.
 
 **Receiving messages and acknowledgements**
+
+The window shows messages addressed to your configured source callsign, as well
+as group messages: those addressed to ``CQ`` or ``QST``, and bulletins, which
+are addressed to ``BLN`` followed by an identifier (for example, ``BLN1``). Each
+line shows both who the message is from and who it is to.
+
+Group messages are never acknowledged. Since they are often repeated, a group
+message with the same sender, addressee and text is shown only once.
 
 Paracon automatically sends an acknowledgement (ACK) for every incoming APRS
 message that is addressed to your configured source callsign and that carries
